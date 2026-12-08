@@ -23,9 +23,10 @@
         "step": {
             "init": {
                 "title": "JBL SDP-75 Options",
-                "description": "Select sources to hide from the source list.",
+                "description": "Hide sources from the source list, and choose the entity that powers the amplifiers. Power on/off on this processor is forwarded to that entity; the SDP-75 itself is never switched off.",
                 "data": {
-                    "hidden_sources": "Hidden sources"
+                    "hidden_sources": "Hidden sources",
+                    "power_entity": "Amplifier power entity"
                 }
             }
         },

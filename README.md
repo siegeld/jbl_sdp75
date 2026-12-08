@@ -22,6 +22,12 @@ Copy `custom_components/jbl_sdp75/` into your Home Assistant `custom_components/
 
 ## Features
 
-- Power, volume, and mute control
+- Volume and mute control
+- **Power = the amplifiers, not the processor.** The SDP-75 stays on. Set
+  **Amplifier power entity** in the integration options (Configure) to the
+  media_player that powers the amps (the Villa Great Room's Crestron "AV
+  Control"); turn_on/turn_off on the SDP-75 are then forwarded to it and the
+  SDP-75's on/off state mirrors it. With no power entity set, power control is
+  not offered at all (it used to be advertised and silently did nothing).
 - Source/profile selection with live discovery
 - Hide unwanted sources via integration options (Configure)

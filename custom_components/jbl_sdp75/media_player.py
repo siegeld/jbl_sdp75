@@ -18,10 +18,21 @@ from homeassistant.const import (
     STATE_PLAYING,
     STATE_IDLE,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_state_change_event
 
 from . import DOMAIN
+
+# Options key: the entity that owns the AMPLIFIER power behind this processor.
+# The SDP-75 itself is never powered off: it is always-on and has no usable
+# standby over its control port. "Off" for the room means the amps are off, and
+# the amps belong to another controller (the Villa Great Room's Crestron). When
+# this is set, turn_on/turn_off are forwarded to that entity and this entity's
+# on/off state mirrors it. When it is not set, power control is not offered.
+CONF_POWER_ENTITY = "power_entity"
+
+_OFF_STATES = {"off", "standby", "unavailable", "unknown"}
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,11 +75,9 @@ class JBLSDP75MediaPlayer(MediaPlayerEntity):
 
     _attr_has_entity_name = True
     _attr_name = None
-    _attr_supported_features = (
+    _BASE_FEATURES = (
         MediaPlayerEntityFeature.VOLUME_SET
         | MediaPlayerEntityFeature.VOLUME_MUTE
-        | MediaPlayerEntityFeature.TURN_ON
-        | MediaPlayerEntityFeature.TURN_OFF
         | MediaPlayerEntityFeature.SELECT_SOURCE
         | MediaPlayerEntityFeature.SELECT_SOUND_MODE
     )
@@ -96,6 +105,31 @@ class JBLSDP75MediaPlayer(MediaPlayerEntity):
         self._sound_modes: list[str] = list(dict.fromkeys(SOUND_MODE_NAMES.values()))
         self._read_task = None
         self._running = False
+        self._power_entity: str | None = entry.options.get(CONF_POWER_ENTITY) or None
+
+    @property
+    def supported_features(self) -> MediaPlayerEntityFeature:
+        """Power is offered only when an amplifier entity is configured."""
+        features = self._BASE_FEATURES
+        if self._power_entity:
+            features |= (
+                MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
+            )
+        return features
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the amplifier entity so on/off updates live."""
+        await super().async_added_to_hass()
+        if self._power_entity:
+            self.async_on_remove(
+                async_track_state_change_event(
+                    self.hass, [self._power_entity], self._power_changed
+                )
+            )
+
+    @callback
+    def _power_changed(self, event: Event) -> None:
+        self.async_write_ha_state()
 
     async def _read_loop(self) -> None:
         """Continuously read from the device."""
@@ -293,19 +327,25 @@ class JBLSDP75MediaPlayer(MediaPlayerEntity):
             self._available = False
             self._state = STATE_OFF
             return
-        
+
         self._available = True
         self._state = STATE_ON
 
     async def async_turn_on(self) -> None:
-        """Turn the media player on."""
-        # TODO: Implement turn on command
-        pass
+        """Amplifiers on, via the entity that owns them. The SDP-75 stays on."""
+        if not self._power_entity:
+            return
+        await self.hass.services.async_call(
+            "media_player", "turn_on", {"entity_id": self._power_entity}, blocking=True
+        )
 
     async def async_turn_off(self) -> None:
-        """Turn the media player off."""
-        # TODO: Implement turn off command
-        pass
+        """Amplifiers off, via the entity that owns them. The SDP-75 stays on."""
+        if not self._power_entity:
+            return
+        await self.hass.services.async_call(
+            "media_player", "turn_off", {"entity_id": self._power_entity}, blocking=True
+        )
 
     async def async_mute_volume(self, mute: bool) -> None:
         """Mute the volume."""
@@ -366,8 +406,23 @@ class JBLSDP75MediaPlayer(MediaPlayerEntity):
 
     @property
     def state(self) -> str | None:
-        """State of the player."""
+        """On/off is the AMPLIFIERS' state when they are configured.
+
+        Without a power entity it is only "connected to the processor", which
+        is all the SDP-75 can tell us about itself.
+        """
+        if self._power_entity:
+            amp = self.hass.states.get(self._power_entity) if self.hass else None
+            if amp is None or amp.state in _OFF_STATES:
+                return STATE_OFF
+            return STATE_ON
         return self._state
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self._power_entity:
+            return {"power_entity": self._power_entity}
+        return None
 
     @property
     def volume_level(self) -> float | None:

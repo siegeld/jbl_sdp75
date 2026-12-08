@@ -11,12 +11,14 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_HOST
 from homeassistant.data_entry_flow import FlowResult
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers import selector
 
 from . import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
 CONF_HIDDEN_SOURCES = "hidden_sources"
+CONF_POWER_ENTITY = "power_entity"
 
 async def validate_host(host: str) -> bool:
     """Validate the host is reachable and responds to commands."""
@@ -102,12 +104,16 @@ class OptionsFlow(config_entries.OptionsFlow):
             return self.async_abort(reason="no_sources")
 
         if user_input is not None:
-            return self.async_create_entry(
-                title="",
-                data={CONF_HIDDEN_SOURCES: user_input.get(CONF_HIDDEN_SOURCES, [])},
-            )
+            data = {CONF_HIDDEN_SOURCES: user_input.get(CONF_HIDDEN_SOURCES, [])}
+            if user_input.get(CONF_POWER_ENTITY):
+                data[CONF_POWER_ENTITY] = user_input[CONF_POWER_ENTITY]
+            return self.async_create_entry(title="", data=data)
 
         current_hidden = self._config_entry.options.get(CONF_HIDDEN_SOURCES, [])
+        current_power = self._config_entry.options.get(CONF_POWER_ENTITY)
+        power_key = (
+            vol.Optional(CONF_POWER_ENTITY, description={"suggested_value": current_power})
+        )
 
         return self.async_show_form(
             step_id="init",
@@ -120,6 +126,9 @@ class OptionsFlow(config_entries.OptionsFlow):
                         cv.multi_select(
                             {src: src for src in available_sources}
                         ),
+                    ),
+                    power_key: selector.EntitySelector(
+                        selector.EntitySelectorConfig(domain="media_player")
                     ),
                 }
             ),
