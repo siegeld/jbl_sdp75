@@ -34,6 +34,16 @@ CONF_POWER_ENTITY = "power_entity"
 
 _OFF_STATES = {"off", "standby", "unavailable", "unknown"}
 
+# Volume: Home Assistant's 0..1 maps linearly onto VOLUME_MIN_DB..VOLUME_MAX_DB, so
+# 1 % of a slider is exactly 1 dB. The top is the processor's own maximum: asked for
+# +40 dB, the Villa Great Room unit clamps to +20.000000 (and asked for -200 dB, to
+# -120), measured 2026-12-15. The old 0 dB top left a slider at "100 %" well short
+# of the room's real maximum, and a level set above 0 dB elsewhere (remote, Crestron)
+# read back as a false 100 %. Below -80 dB is inaudible, so the bottom stays there;
+# a level under it reads as 0.
+VOLUME_MIN_DB = -80.0
+VOLUME_MAX_DB = 20.0
+
 _LOGGER = logging.getLogger(__name__)
 
 # Protocol command or device-reported name -> display name
@@ -178,8 +188,8 @@ class JBLSDP75MediaPlayer(MediaPlayerEntity):
             try:
                 # Extract volume value (e.g., -33.600000)
                 volume_db = float(line.split(" ")[1])
-                # Convert from dB (-80..0) to Home Assistant range (0..1)
-                volume = (volume_db + 80) / 80
+                # Convert from dB (VOLUME_MIN_DB..VOLUME_MAX_DB) to Home Assistant range (0..1)
+                volume = (volume_db - VOLUME_MIN_DB) / (VOLUME_MAX_DB - VOLUME_MIN_DB)
                 # Clamp to valid range
                 volume = max(0.0, min(1.0, volume))
                 self._volume = volume
@@ -360,9 +370,9 @@ class JBLSDP75MediaPlayer(MediaPlayerEntity):
 
     async def async_set_volume_level(self, volume: float) -> None:
         """Set volume level, range 0..1."""
-        # Convert Home Assistant's 0-1 range to dB
-        # Assuming reasonable range of -80dB to 0dB
-        volume_db = -80 + (volume * 80)
+        # Convert Home Assistant's 0-1 range to dB (see VOLUME_MIN_DB / VOLUME_MAX_DB)
+        volume = max(0.0, min(1.0, volume))
+        volume_db = VOLUME_MIN_DB + volume * (VOLUME_MAX_DB - VOLUME_MIN_DB)
         
         success, response = await self._send_command(f"volume {volume_db:.1f}")
         if success:

@@ -22,7 +22,9 @@ Copy `custom_components/jbl_sdp75/` into your Home Assistant `custom_components/
 
 ## Features
 
-- Volume and mute control
+- Volume and mute control. The 0–100 % volume maps linearly onto −80 dB … +20 dB,
+  the processor's own maximum, so 1 % = 1 dB and 100 % really is full volume (1.2.0;
+  before that the top was 0 dB). `VOLUME_MIN_DB` / `VOLUME_MAX_DB` in `media_player.py`.
 - **Power = the amplifiers, not the processor.** The SDP-75 stays on. Set
   **Amplifier power entity** in the integration options (Configure) to the
   media_player that powers the amps (the Villa Great Room's Crestron "AV
